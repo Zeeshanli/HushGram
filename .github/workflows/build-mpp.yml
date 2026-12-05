@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: hushgram-mpp-${{ github.ref }}
@@ -27,6 +28,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # settings.gradle.kts reads these variables to authenticate to
+      # MorpheApp's GitHub Packages Maven registry.
+      GITHUB_ACTOR: ${{ github.actor }}
+      GITHUB_TOKEN: ${{ secrets.MORPHE_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -44,6 +50,15 @@ jobs:
 
       - name: Fix Gradle wrapper execute permission
         run: chmod +x ./gradlew
+
+      - name: Check package credentials are available
+        shell: bash
+        run: |
+          if [ -z "${GITHUB_ACTOR:-}" ] || [ -z "${GITHUB_TOKEN:-}" ]; then
+            echo "::error::GitHub Packages credentials are missing."
+            exit 1
+          fi
+          echo "GitHub Packages credential variables are configured."
 
       - name: Generate patch list
         run: ./gradlew --no-daemon --stacktrace :patches:generatePatchesList
