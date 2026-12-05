@@ -1,0 +1,70 @@
+name: Build HushGram Morphe bundle
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '**.kt'
+      - '**.kts'
+      - '**.java'
+      - '**.xml'
+      - 'gradle/**'
+      - 'patches/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/build-mpp.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hushgram-mpp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Generate patch list
+        run: ./gradlew --no-daemon --stacktrace :patches:generatePatchesList
+
+      - name: Run patch tests
+        run: ./gradlew --no-daemon --stacktrace :patches:test
+
+      - name: Build Android patch bundle
+        run: ./gradlew --no-daemon --stacktrace :patches:buildAndroid
+
+      - name: Verify generated MPP
+        shell: bash
+        run: |
+          set -euo pipefail
+          find patches/build -type f -name '*.mpp' -print -quit | grep -q .
+          echo "Generated MPP bundle:"
+          find patches/build -type f -name '*.mpp' -printf '%p (%s bytes)\n'
+
+      - name: Upload MPP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hushgram-mpp-${{ github.sha }}
+          path: |
+            patches/build/release/*.mpp
+            patches/build/release/bundle.sha256
+          if-no-files-found: error
+          retention-days: 14
