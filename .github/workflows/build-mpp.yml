@@ -58,21 +58,29 @@ jobs:
           fi
           echo "GitHub Packages credential variables are configured."
 
-      # Temporary bootstrap: Gradle's verification file contains the Windows
-      # AAPT2 classifier but not the Linux classifier used by this runner.
-      # Generate SHA-256 metadata once, review it, then commit the reviewed
-      # gradle/verification-metadata.xml and remove this flag.
-      - name: Bootstrap dependency verification metadata
-        run: ./gradlew --write-verification-metadata sha256 --no-daemon --stacktrace :patches:generatePatchesList
-
-      - name: Show AAPT2 verification entry for review
-        if: always()
-        shell: bash
-        run: |
-          grep -A 8 -B 2 'name="aapt2" version="9.1.0-14792394"' gradle/verification-metadata.xml || true
-
       - name: Run patch tests
         run: ./gradlew --no-daemon --stacktrace :patches:test
+
+      - name: Print ExtensionHostsTest failure details
+        if: failure()
+        shell: bash
+        run: |
+          report="patches/build/test-results/test/TEST-app.morphe.ExtensionHostsTest.xml"
+          if [ -f "$report" ]; then
+            cat "$report"
+          else
+            echo "ExtensionHostsTest XML report not found at $report"
+            find patches/build/test-results -type f -name '*.xml' -print || true
+          fi
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hushgram-test-reports-${{ github.sha }}
+          path: patches/build/test-results/test/
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Build Android patch bundle
         run: ./gradlew --no-daemon --stacktrace :patches:buildAndroid
@@ -95,11 +103,3 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload verification metadata for review
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: hushgram-verification-metadata-${{ github.sha }}
-          path: gradle/verification-metadata.xml
-          if-no-files-found: warn
-          retention-days: 7
