@@ -29,8 +29,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # settings.gradle.kts reads these variables to authenticate to
-      # MorpheApp's GitHub Packages Maven registry.
       GITHUB_ACTOR: ${{ github.actor }}
       GITHUB_TOKEN: ${{ secrets.MORPHE_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
     steps:
@@ -60,8 +58,18 @@ jobs:
           fi
           echo "GitHub Packages credential variables are configured."
 
-      - name: Generate patch list
-        run: ./gradlew --no-daemon --stacktrace :patches:generatePatchesList
+      # Temporary bootstrap: Gradle's verification file contains the Windows
+      # AAPT2 classifier but not the Linux classifier used by this runner.
+      # Generate SHA-256 metadata once, review it, then commit the reviewed
+      # gradle/verification-metadata.xml and remove this flag.
+      - name: Bootstrap dependency verification metadata
+        run: ./gradlew --write-verification-metadata sha256 --no-daemon --stacktrace :patches:generatePatchesList
+
+      - name: Show AAPT2 verification entry for review
+        if: always()
+        shell: bash
+        run: |
+          grep -A 8 -B 2 'name="aapt2" version="9.1.0-14792394"' gradle/verification-metadata.xml || true
 
       - name: Run patch tests
         run: ./gradlew --no-daemon --stacktrace :patches:test
@@ -86,3 +94,12 @@ jobs:
             patches/build/release/bundle.sha256
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload verification metadata for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hushgram-verification-metadata-${{ github.sha }}
+          path: gradle/verification-metadata.xml
+          if-no-files-found: warn
+          retention-days: 7
