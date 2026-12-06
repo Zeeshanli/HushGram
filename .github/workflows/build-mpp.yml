@@ -1,0 +1,105 @@
+name: Build HushGram Morphe bundle
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '**.kt'
+      - '**.kts'
+      - '**.java'
+      - '**.xml'
+      - 'gradle/**'
+      - 'patches/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/build-mpp.yml'
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: hushgram-mpp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GITHUB_ACTOR: ${{ github.actor }}
+      GITHUB_TOKEN: ${{ secrets.MORPHE_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Fix Gradle wrapper execute permission
+        run: chmod +x ./gradlew
+
+      - name: Check package credentials are available
+        shell: bash
+        run: |
+          if [ -z "${GITHUB_ACTOR:-}" ] || [ -z "${GITHUB_TOKEN:-}" ]; then
+            echo "::error::GitHub Packages credentials are missing."
+            exit 1
+          fi
+          echo "GitHub Packages credential variables are configured."
+
+      - name: Run patch tests
+        run: ./gradlew --no-daemon --stacktrace :patches:test
+
+      - name: Print ExtensionHostsTest failure details
+        if: failure()
+        shell: bash
+        run: |
+          report="patches/build/test-results/test/TEST-app.morphe.ExtensionHostsTest.xml"
+          if [ -f "$report" ]; then
+            cat "$report"
+          else
+            echo "ExtensionHostsTest XML report not found at $report"
+            find patches/build/test-results -type f -name '*.xml' -print || true
+          fi
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hushgram-test-reports-${{ github.sha }}
+          path: patches/build/test-results/test/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Build Android patch bundle
+        run: ./gradlew --no-daemon --stacktrace :patches:buildAndroid
+
+      - name: Verify generated MPP
+        shell: bash
+        run: |
+          set -euo pipefail
+          find patches/build -type f -name '*.mpp' -print -quit | grep -q .
+          echo "Generated MPP bundle:"
+          find patches/build -type f -name '*.mpp' -printf '%p (%s bytes)\n'
+
+      - name: Upload MPP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hushgram-mpp-${{ github.sha }}
+          path: |
+            patches/build/release/*.mpp
+            patches/build/release/bundle.sha256
+          if-no-files-found: error
+          retention-days: 14
+
