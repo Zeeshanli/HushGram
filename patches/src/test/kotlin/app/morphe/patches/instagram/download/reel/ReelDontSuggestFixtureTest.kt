@@ -72,8 +72,10 @@ class ReelDontSuggestFixtureTest {
 
     @Test
     fun noExtensionFailsTheFind() {
+        // This test only verifies the missing-extension guard. It must not initialize DECLARED,
+        // which requires vendor Instagram APK fixtures that are intentionally absent in CI.
         val failure = assertThrows(PatchException::class.java) {
-            PatchContexts.of(DECLARED.filter { it.type != REEL_DONT_SUGGEST }).findDontSuggestSites()
+            PatchContexts.of(listOf(ExtensionDex.classDef(SETTINGS_STATUS))).findDontSuggestSites()
         }
         assertTrue(failure.message!!, failure.message!!.contains("the extension has no $REEL_DONT_SUGGEST"))
     }
